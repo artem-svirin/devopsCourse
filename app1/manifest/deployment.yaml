@@ -17,3 +17,12 @@ spec:
       containers:
       - name: log-output
         image: log-output:1.1
+        volumeMounts:
+          - name: shared-storage
+            mountPath: /var/log-output
+            readOnly: true
+
+      volumes:
+        - name: shared-storage
+          persistentVolumeClaim:
+            claimName: image-claim

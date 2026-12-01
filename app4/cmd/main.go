@@ -4,10 +4,46 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sync/atomic"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
 )
 
-var counter atomic.Int64
+const counterFile = "/var/log-output/pingpong.txt"
+
+var mu sync.Mutex
+
+func incrementCounter() (int64, error) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	data, err := os.ReadFile(counterFile)
+	if err != nil && !os.IsNotExist(err) {
+		return 0, fmt.Errorf("read counter: %w", err)
+	}
+
+	var count int64
+
+	if err == nil {
+		count, err = strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("parse counter: %w", err)
+		}
+	}
+
+	count++
+
+	if err := os.WriteFile(
+		counterFile,
+		[]byte(strconv.FormatInt(count, 10)),
+		0644,
+	); err != nil {
+		return 0, fmt.Errorf("write counter: %w", err)
+	}
+
+	return count, nil
+}
 
 func main() {
 	http.HandleFunc("/pingpong", func(w http.ResponseWriter, r *http.Request) {
@@ -16,7 +52,12 @@ func main() {
 			return
 		}
 
-		count := counter.Add(1)
+		count, err := incrementCounter()
+		if err != nil {
+			log.Printf("failed to increment counter: %v", err)
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
 
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintf(w, "pong %d", count)
