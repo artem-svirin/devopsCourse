@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: log-output
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: log-output
+  template:
+    metadata:
+      labels:
+        app: log-output
+    spec:
+      containers:
+        - name: generator
+          image: log-generator:1.0
+          volumeMounts:
+            - name: shared-logs
+              mountPath: /var/log-output
+
+        - name: reader
+          image: log-reader:1.0
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: shared-logs
+              mountPath: /var/log-output
+              readOnly: true
+
+      volumes:
+        - name: shared-logs
+          emptyDir: {}

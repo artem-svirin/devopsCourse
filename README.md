@@ -7,5 +7,6 @@
 [1.6.] (https://github.com/artem-svirin/devopsCourse/tree/1.6/app3) <br>
 [1.7.] (https://github.com/artem-svirin/devopsCourse/tree/1.7/app1) <br>
 [1.8.] (https://github.com/artem-svirin/devopsCourse/tree/1.8/app3) <br>
-[1.9.] (https://github.com/artem-svirin/devopsCourse/tree/1.9/app4)
+[1.9.] (https://github.com/artem-svirin/devopsCourse/tree/1.9/app4) <br>
+[1.10.] (https://github.com/artem-svirin/devopsCourse/tree/1.10/app5)
 
