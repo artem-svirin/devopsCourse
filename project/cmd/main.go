@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"log"
 	"net/http"
@@ -205,6 +206,57 @@ func (c *ImageCache) GetImage() ([]byte, error) {
 	return os.ReadFile(c.imagePath)
 }
 
+// Todo представляет одну задачу.
+type Todo struct {
+	ID   int
+	Text string
+}
+
+// Захардкоженный список задач.
+var todos = []Todo{
+	{ID: 1, Text: "Learn Kubernetes"},
+	{ID: 2, Text: "Deploy application"},
+	{ID: 3, Text: "Learn Go"},
+}
+
+// HTML-шаблон главной страницы.
+var indexTemplate = template.Must(template.New("index").Parse(`
+<!DOCTYPE html>
+<html>
+<head>
+	<title>Todo App</title>
+</head>
+<body>
+	<h1>Todo app</h1>
+
+	<form>
+		<input
+			type="text"
+			name="todo"
+			placeholder="Write a new todo..."
+			maxlength="140"
+			required
+		>
+		<button type="button">Send</button>
+	</form>
+
+	<h2>Todo list</h2>
+
+	<ul>
+		{{range .}}
+			<li>{{.Text}}</li>
+		{{end}}
+	</ul>
+
+	<img
+		src="/image"
+		alt="Random picture"
+		style="max-width: 100%; height: auto;"
+	>
+</body>
+</html>
+`))
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -227,21 +279,18 @@ func main() {
 			return
 		}
 
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
-		fmt.Fprint(w, `
-			<!DOCTYPE html>
-			<html>
-			<head>
-				<title>Todo App</title>
-			</head>
-			<body>
-				<h1>Todo app</h1>
-				<img src="/image" alt="Random picture"
-					style="max-width: 100%; height: auto;">
-			</body>
-			</html>
-		`)
+		if err := indexTemplate.Execute(w, todos); err != nil {
+			log.Printf("Template error: %v", err)
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+			return
+		}
 	})
 
 	// Отдаём изображение.
@@ -263,6 +312,7 @@ func main() {
 		w.Write(image)
 	})
 
+	// Healthcheck.
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprintln(w, "OK")
