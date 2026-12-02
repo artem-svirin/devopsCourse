@@ -5,15 +5,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
-
-const counterFile = "/var/log-output/pingpong.txt"
 
 type Status struct {
 	Timestamp    string `json:"timestamp"`
@@ -21,18 +16,20 @@ type Status struct {
 	Pongs        int64  `json:"pongs"`
 }
 
-func readCounter() (int64, error) {
-	data, err := os.ReadFile(counterFile)
+func getPongs() (int64, error) {
+	resp, err := http.Get("http://pingpong-svc:2345/pings")
 	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("read counter: %w", err)
+		return 0, fmt.Errorf("request pingpong: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("pingpong returned status: %s", resp.Status)
 	}
 
-	count, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("parse counter: %w", err)
+	var count int64
+	if err := json.NewDecoder(resp.Body).Decode(&count); err != nil {
+		return 0, fmt.Errorf("decode pongs: %w", err)
 	}
 
 	return count, nil
@@ -43,9 +40,9 @@ func main() {
 
 	go func() {
 		for {
-			count, err := readCounter()
+			count, err := getPongs()
 			if err != nil {
-				log.Printf("failed to read counter: %v", err)
+				log.Printf("failed to get pongs: %v", err)
 			} else {
 				fmt.Printf("%s: %s\nPing / Pongs: %d\n",
 					time.Now().UTC().Format(time.RFC3339Nano),
@@ -64,9 +61,9 @@ func main() {
 			return
 		}
 
-		count, err := readCounter()
+		count, err := getPongs()
 		if err != nil {
-			log.Printf("failed to read counter: %v", err)
+			log.Printf("failed to get pongs: %v", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}

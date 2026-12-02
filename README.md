@@ -13,4 +13,9 @@
 [1.12.] (https://github.com/artem-svirin/devopsCourse/tree/1.12/project) <br>
 [1.13.] (https://github.com/artem-svirin/devopsCourse/tree/1.13/project)
 
+# chapter 3
+
+
+[2.1.] (https://github.com/artem-svirin/devopsCourse/tree/2.1/pingpong)
+
 
