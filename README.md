@@ -16,6 +16,7 @@
 # chapter 3
 
 
-[2.1.] (https://github.com/artem-svirin/devopsCourse/tree/2.1/pingpong)
+[2.1.] (https://github.com/artem-svirin/devopsCourse/tree/2.1/pingpong) <br>
+[2.2.] (https://github.com/artem-svirin/devopsCourse/tree/2.2/todo-app)
 
 
