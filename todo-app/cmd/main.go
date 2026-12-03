@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -46,7 +48,6 @@ func NewImageCache(dir string) *ImageCache {
 	}
 }
 
-// Загружаем метаданные с диска.
 func (c *ImageCache) loadMetadata() (Metadata, error) {
 	data, err := os.ReadFile(c.metaPath)
 	if err != nil {
@@ -61,7 +62,6 @@ func (c *ImageCache) loadMetadata() (Metadata, error) {
 	return metadata, nil
 }
 
-// Сохраняем метаданные атомарно.
 func (c *ImageCache) saveMetadata(metadata Metadata) error {
 	data, err := json.MarshalIndent(metadata, "", "  ")
 	if err != nil {
@@ -77,7 +77,6 @@ func (c *ImageCache) saveMetadata(metadata Metadata) error {
 	return os.Rename(tmp, c.metaPath)
 }
 
-// Скачиваем новую картинку и сохраняем её на диск.
 func (c *ImageCache) downloadImage() error {
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
@@ -136,7 +135,6 @@ func (c *ImageCache) downloadImage() error {
 	})
 }
 
-// Получаем актуальную картинку из кэша или скачиваем новую.
 func (c *ImageCache) GetImage() ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -148,7 +146,6 @@ func (c *ImageCache) GetImage() ([]byte, error) {
 	metadata, err := c.loadMetadata()
 
 	if errors.Is(err, os.ErrNotExist) {
-		// Если метаданных нет, проверяем наличие картинки.
 		if _, statErr := os.Stat(c.imagePath); statErr == nil {
 			info, err := os.Stat(c.imagePath)
 			if err != nil {
@@ -159,7 +156,6 @@ func (c *ImageCache) GetImage() ([]byte, error) {
 				CreatedAt: info.ModTime(),
 			}
 		} else {
-			// Нет ни картинки, ни метаданных.
 			if err := c.downloadImage(); err != nil {
 				return nil, err
 			}
@@ -170,7 +166,6 @@ func (c *ImageCache) GetImage() ([]byte, error) {
 		return nil, err
 	}
 
-	// Проверяем, существует ли изображение.
 	if _, err := os.Stat(c.imagePath); err != nil {
 		if err := c.downloadImage(); err != nil {
 			return nil, err
@@ -179,12 +174,10 @@ func (c *ImageCache) GetImage() ([]byte, error) {
 		return os.ReadFile(c.imagePath)
 	}
 
-	// Кэш ещё актуален.
 	if time.Since(metadata.CreatedAt) < cacheTTL {
 		return os.ReadFile(c.imagePath)
 	}
 
-	// Первый запрос после истечения TTL получает старую картинку.
 	if !metadata.StaleServed {
 		metadata.StaleServed = true
 
@@ -195,31 +188,25 @@ func (c *ImageCache) GetImage() ([]byte, error) {
 		return os.ReadFile(c.imagePath)
 	}
 
-	// Следующий запрос получает новую картинку.
 	if err := c.downloadImage(); err != nil {
 		log.Printf("Failed to refresh image: %v", err)
-
-		// Если API недоступно, продолжаем отдавать старую картинку.
 		return os.ReadFile(c.imagePath)
 	}
 
 	return os.ReadFile(c.imagePath)
 }
 
-// Todo представляет одну задачу.
+// Todo represents a todo item.
 type Todo struct {
-	ID   int
-	Text string
+	ID   int    `json:"id"`
+	Text string `json:"text"`
 }
 
-// Захардкоженный список задач.
-var todos = []Todo{
-	{ID: 1, Text: "Learn Kubernetes"},
-	{ID: 2, Text: "Deploy application"},
-	{ID: 3, Text: "Learn Go"},
+type CreateTodoRequest struct {
+	Text string `json:"text"`
 }
 
-// HTML-шаблон главной страницы.
+// HTML template.
 var indexTemplate = template.Must(template.New("index").Parse(`
 <!DOCTYPE html>
 <html>
@@ -229,7 +216,7 @@ var indexTemplate = template.Must(template.New("index").Parse(`
 <body>
 	<h1>Todo app</h1>
 
-	<form>
+	<form action="/todos" method="POST">
 		<input
 			type="text"
 			name="todo"
@@ -237,7 +224,7 @@ var indexTemplate = template.Must(template.New("index").Parse(`
 			maxlength="140"
 			required
 		>
-		<button type="button">Send</button>
+		<button type="submit">Send</button>
 	</form>
 
 	<h2>Todo list</h2>
@@ -245,6 +232,8 @@ var indexTemplate = template.Must(template.New("index").Parse(`
 	<ul>
 		{{range .}}
 			<li>{{.Text}}</li>
+		{{else}}
+			<li>No todos yet</li>
 		{{end}}
 	</ul>
 
@@ -257,6 +246,69 @@ var indexTemplate = template.Must(template.New("index").Parse(`
 </html>
 `))
 
+// Fetch todos from todo-backend.
+func getTodos(client *http.Client, backendURL string) ([]Todo, error) {
+	req, err := http.NewRequest(
+		http.MethodGet,
+		backendURL+"/todos",
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("get todos: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("todo backend returned: %s", resp.Status)
+	}
+
+	var todos []Todo
+
+	if err := json.NewDecoder(resp.Body).Decode(&todos); err != nil {
+		return nil, fmt.Errorf("decode todos: %w", err)
+	}
+
+	return todos, nil
+}
+
+// Create a todo through todo-backend.
+func createTodo(client *http.Client, backendURL string, text string) error {
+	body, err := json.Marshal(CreateTodoRequest{
+		Text: text,
+	})
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequest(
+		http.MethodPost,
+		backendURL+"/todos",
+		bytes.NewReader(body),
+	)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("create todo: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("todo backend returned: %s", resp.Status)
+	}
+
+	return nil
+}
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -268,11 +320,22 @@ func main() {
 		dataDir = "/data"
 	}
 
+	backendURL := os.Getenv("TODO_BACKEND_URL")
+	if backendURL == "" {
+		backendURL = "http://todo-backend-svc:2345"
+	}
+
+	backendURL = strings.TrimRight(backendURL, "/")
+
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+	}
+
 	cache := NewImageCache(dataDir)
 
 	mux := http.NewServeMux()
 
-	// Главная страница.
+	// Main page.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -281,6 +344,13 @@ func main() {
 
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		todos, err := getTodos(client, backendURL)
+		if err != nil {
+			log.Printf("Failed to get todos: %v", err)
+			http.Error(w, "Failed to get todos", http.StatusBadGateway)
 			return
 		}
 
@@ -293,7 +363,36 @@ func main() {
 		}
 	})
 
-	// Отдаём изображение.
+	// Create todo.
+	mux.HandleFunc("/todos", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "Invalid form", http.StatusBadRequest)
+			return
+		}
+
+		text := strings.TrimSpace(r.FormValue("todo"))
+
+		if text == "" || len([]rune(text)) > 140 {
+			http.Error(w, "Todo must contain 1-140 characters", http.StatusBadRequest)
+			return
+		}
+
+		if err := createTodo(client, backendURL, text); err != nil {
+			log.Printf("Failed to create todo: %v", err)
+			http.Error(w, "Failed to create todo", http.StatusBadGateway)
+			return
+		}
+
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	})
+
+	// Serve image.
 	mux.HandleFunc("/image", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -314,7 +413,11 @@ func main() {
 
 	// Healthcheck.
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
 		fmt.Fprintln(w, "OK")
 	})
 
@@ -326,7 +429,7 @@ func main() {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	// Graceful shutdown при SIGTERM / SIGINT.
+	// Graceful shutdown.
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		syscall.SIGTERM,

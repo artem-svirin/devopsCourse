@@ -1,21 +1,21 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: project
+  name: todo-app
   labels:
-    app: project
+    app: todo-app
 spec:
   selector:
     matchLabels:
-      app: project
+      app: todo-app
   template:
     metadata:
       labels:
-        app: project
+        app: todo-app
     spec:
       containers:
-        - name: project
-          image: project:1.0
+        - name: todo-app
+          image: todo-app:1.0
           imagePullPolicy: IfNotPresent
           env:
             - name: PORT
