@@ -18,6 +18,7 @@
 
 [2.1.] (https://github.com/artem-svirin/devopsCourse/tree/2.1/pingpong) <br>
 [2.2.] (https://github.com/artem-svirin/devopsCourse/tree/2.2/todo-app) <br>
-[2.3.] (https://github.com/artem-svirin/devopsCourse/tree/2.3/pingpong)
+[2.3.] (https://github.com/artem-svirin/devopsCourse/tree/2.3/pingpong) <br>
+[2.4.] (https://github.com/artem-svirin/devopsCourse/tree/2.4/project)
 
 
